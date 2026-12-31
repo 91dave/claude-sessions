@@ -12,6 +12,7 @@ import (
 	"github.com/91dave/claude-sessions/internal/config"
 	"github.com/91dave/claude-sessions/internal/index"
 	"github.com/91dave/claude-sessions/internal/launch"
+	"github.com/91dave/claude-sessions/internal/relocate"
 	"github.com/91dave/claude-sessions/internal/transcript"
 )
 
@@ -38,6 +39,8 @@ type harness struct {
 	ended     []string
 	loads     int
 	previewed []string
+	repairs   []string
+	repairErr error
 }
 
 func newHarness(t *testing.T, entries ...index.Entry) *harness {
@@ -69,7 +72,15 @@ func newHarness(t *testing.T, entries ...index.Entry) *harness {
 		},
 		Plan: func(action string, e index.Entry) (launch.Plan, error) {
 			h.planned = append(h.planned, action+" "+e.ID)
+			if e.FolderMissing {
+				return launch.Plan{}, fmt.Errorf("%w: %s", launch.ErrFolderMissing, e.Cwd)
+			}
 			return launch.Plan{Steps: []launch.Step{{Args: []string{"claude", "--resume", e.ID}}}}, h.planErr
+		},
+		Repair: func(fix relocate.Fix, e index.Entry, target string) (index.Entry, error) {
+			h.repairs = append(h.repairs, fmt.Sprintf("%d %s %s", fix, e.ID, target))
+			e.FolderMissing = false
+			return e, h.repairErr
 		},
 	})
 	h.send(tea.WindowSizeMsg{Width: 140, Height: 30})

@@ -20,6 +20,7 @@ import (
 	"github.com/91dave/claude-sessions/internal/launch"
 	"github.com/91dave/claude-sessions/internal/live"
 	"github.com/91dave/claude-sessions/internal/preview"
+	"github.com/91dave/claude-sessions/internal/relocate"
 	"github.com/91dave/claude-sessions/internal/transcript"
 	"github.com/91dave/claude-sessions/internal/tui"
 )
@@ -156,6 +157,9 @@ func (a *app) asker() ask.Asker {
 func (a *app) pick() int {
 	opts := a.indexOptions()
 	asker := a.asker()
+	relocator := relocate.Relocator{ClaudeDir: opts.ClaudeDir, Alive: opts.Alive, DryRun: a.dryRun}
+	env := a.env
+	var repairNotes []string
 	model := tui.New(tui.Deps{
 		Config: a.cfg,
 		Load:   func() ([]index.Entry, error) { return index.Load(opts) },
@@ -165,7 +169,18 @@ func (a *app) pick() int {
 			return asker.Rank(ctx, q, entries)
 		},
 		Plan: func(action string, e index.Entry) (launch.Plan, error) {
-			return launch.PlanLaunch(action, e, a.cfg, a.env)
+			return launch.PlanLaunch(action, e, a.cfg, env)
+		},
+		Repair: func(fix relocate.Fix, e index.Entry, target string) (index.Entry, error) {
+			result, err := relocator.Apply(fix, e, target)
+			if err != nil {
+				return e, err
+			}
+			repairNotes = result.Notes
+			if a.dryRun {
+				env.DirExists = func(string) bool { return true }
+			}
+			return result.Entry, nil
 		},
 		Preview: func(e index.Entry, lines, columns int) (string, bool, bool) {
 			return a.previewCommandOutput(e, lines, columns)
@@ -175,6 +190,9 @@ func (a *app) pick() int {
 	final, err := tea.NewProgram(model, tea.WithAltScreen()).Run()
 	if err != nil {
 		return a.fail(err)
+	}
+	for _, note := range repairNotes {
+		fmt.Fprintln(a.stderr, "claude-sessions:", note)
 	}
 	plan, ok := final.(tui.Model).Result()
 	if !ok {

@@ -79,8 +79,13 @@ func TestTheConfiguredClaudeCommandIsUsed(t *testing.T) {
 
 func TestAFolderThatHasGoneIsRefused(t *testing.T) {
 	_, err := PlanLaunch(config.ActionResume, entry("/gone", false, ""), cfg("off"), env("linux", false, true, fakeTmux{}))
-	if err == nil || !strings.Contains(err.Error(), "/gone") {
+	if !errors.Is(err, ErrFolderMissing) || !strings.Contains(err.Error(), "/gone") {
 		t.Errorf("err = %v", err)
+	}
+	ev := env("linux", false, true, fakeTmux{})
+	ev.DirExists = func(string) bool { return false }
+	if _, err := PlanLaunch(config.ActionResume, entry("", false, ""), cfg("off"), ev); err == nil || errors.Is(err, ErrFolderMissing) {
+		t.Errorf("a session with no recorded folder gave %v", err)
 	}
 }
 

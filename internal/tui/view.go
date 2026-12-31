@@ -42,15 +42,22 @@ func (m Model) View() string {
 	if m.quitting || m.width == 0 {
 		return ""
 	}
+	heading := m.input.View()
+	if m.missing != nil {
+		heading = m.missing.heading()
+	}
 	lines := []string{
 		fit(dimStyle.Render(m.hints()), m.width),
-		fit(m.input.View(), m.width),
+		fit(heading, m.width),
 		fit(m.statusLine(), m.width),
 	}
 	return strings.Join(append(lines, m.body()...), "\n")
 }
 
 func (m Model) hints() string {
+	if m.missing != nil {
+		return m.missing.hints()
+	}
 	if m.mode == modeAsk {
 		return "ask: describe the session, enter to search  •  ctrl+s or ?: back to filtering  •  esc: quit"
 	}
@@ -65,7 +72,9 @@ func (m Model) statusLine() string {
 	case m.asking:
 		return dimStyle.Render("asking Claude…")
 	case m.status != "":
-		return errorStyle.Render(m.status)
+		return errorStyle.Render(oneLine(m.status))
+	case m.missing != nil:
+		return m.missing.statusLine()
 	case m.rankedFor != "":
 		return dimStyle.Render(fmt.Sprintf("ranked for: %s  •  ctrl+s twice: all sessions", m.rankedFor))
 	default:
@@ -121,6 +130,9 @@ func (m Model) previewSize() (lines, columns int) {
 }
 
 func (m Model) listLines(width, height int) []string {
+	if m.missing != nil {
+		return m.missing.lines(width, height)
+	}
 	lines := make([]string, height)
 	highlight := highlighter(m.query())
 	for i := range lines {
