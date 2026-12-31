@@ -368,6 +368,22 @@ func TestRunningSessionsAreMarked(t *testing.T) {
 	}
 }
 
+func TestSessionsWithAMissingFolderAreMarked(t *testing.T) {
+	gone := session("gone-session", "Old one", "hi")
+	gone.FolderMissing = true
+	row := func(e index.Entry) string { return rowText(e, 80, selectedRowStyle) }
+	if !strings.Contains(row(gone), "✗") || !strings.Contains(Summary(gone), "folder missing") {
+		t.Error("a missing folder is not marked")
+	}
+	if strings.Contains(row(masthead), "✗") || strings.Contains(Summary(masthead), "folder missing") {
+		t.Error("a folder that exists is marked missing")
+	}
+	gone.Live = true
+	if got := row(gone); !strings.Contains(got, "●") || strings.Contains(got, "✗") {
+		t.Errorf("running should win over missing: %q", got)
+	}
+}
+
 func TestNarrowTerminalsStillRender(t *testing.T) {
 	h := newHarness(t, masthead, gateway)
 	h.send(tea.WindowSizeMsg{Width: 60, Height: 20})
