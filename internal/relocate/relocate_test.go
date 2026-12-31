@@ -359,10 +359,14 @@ func TestADryRunDescribesTheFixAndChangesNothing(t *testing.T) {
 	}
 }
 
+func quoteUnescaped(s string) string {
+	return `"` + strings.ReplaceAll(s, `\`, `\\`) + `"`
+}
+
 func TestRewriteCwd(t *testing.T) {
 	for name, c := range map[string]struct{ line, want string }{
 		"exact":        {`{"a": 1, "cwd" : "/old/app","b":2}`, `{"a": 1, "cwd" : "/new/<app>","b":2}`},
-		"beneath":      {`{"cwd":"/old/app/sub/x"}`, `{"cwd":"/new/<app>/sub/x"}`},
+		"beneath":      {`{"cwd":"/old/app/sub/x"}`, `{"cwd":` + quoteUnescaped("/new/<app>"+filepath.FromSlash("/sub/x")) + `}`},
 		"similar name": {`{"cwd":"/old/apple"}`, `{"cwd":"/old/apple"}`},
 		"nested":       {`{"m":{"cwd":"/old/app"},"t":"\"cwd\":\"/old/app\""}`, `{"m":{"cwd":"/old/app"},"t":"\"cwd\":\"/old/app\""}`},
 		"not a string": {`{"cwd":null}`, `{"cwd":null}`},
