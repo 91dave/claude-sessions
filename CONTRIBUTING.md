@@ -23,6 +23,7 @@ sessions. `CLAUDE_CONFIG_DIR` and `CLAUDE_SESSIONS_CONFIG` point it at other dat
 | `internal/live` | which sessions are running, from Claude Code's marker files |
 | `internal/config` | `config.json`, environment overrides, file locations |
 | `internal/launch` | planning and running a resume, fork or jump to a running pane |
+| `internal/relocate` | repairing a missing folder: recreate, link, or move the project |
 | `internal/shellcmd` | expanding and running the user's `commands` templates |
 | `internal/preview` | choosing and running a preview command |
 | `internal/ask` | ranking sessions by asking Claude |
