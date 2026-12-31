@@ -254,3 +254,53 @@ func TestMatch(t *testing.T) {
 		}
 	}
 }
+
+func TestASessionWhoseFolderHasGoneIsFlagged(t *testing.T) {
+	f := newFixture(t)
+	folder := filepath.Join(t.TempDir(), "proj")
+	line := `{"type":"user","cwd":` + strconv.Quote(folder) + `,"message":{"role":"user","content":"hi"}}` + "\n"
+	f.transcript("a-session", line+reply, time.Now())
+	f.transcript("no-folder", `{"type":"user","message":{"role":"user","content":"hi"}}`+"\n"+reply, time.Now().Add(-time.Hour))
+
+	missing := func() bool {
+		t.Helper()
+		found, err := Lookup(f.opts, "a-session")
+		if err != nil {
+			t.Fatal(err)
+		}
+		entries := f.load()
+		if entries[0].FolderMissing != found.FolderMissing {
+			t.Error("Load and Lookup disagree")
+		}
+		if entries[1].FolderMissing {
+			t.Error("a session with no recorded folder is flagged")
+		}
+		return found.FolderMissing
+	}
+	if !missing() {
+		t.Error("a missing folder is not flagged")
+	}
+	if err := os.Mkdir(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if missing() {
+		t.Error("the flag outlived the folder coming back")
+	}
+}
+
+func TestATranscriptMovedToAnotherProjectIsReadAgain(t *testing.T) {
+	f := newFixture(t)
+	stamp := time.Now().Truncate(time.Second)
+	f.transcript("moved-session", loginOnly+reply, stamp)
+	f.load()
+
+	os.Remove(filepath.Join(f.project, "moved-session.jsonl"))
+	f.project = filepath.Join(f.claude, "projects", "-tmp-abcd")
+	if err := os.MkdirAll(f.project, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f.transcript("moved-session", strings.Replace(loginOnly, "/tmp/proj", "/tmp/abcd", 1)+reply, stamp)
+	if got := f.load()[0].Cwd; got != "/tmp/abcd" {
+		t.Errorf("cwd = %q, want /tmp/abcd", got)
+	}
+}
