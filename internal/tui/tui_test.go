@@ -12,6 +12,7 @@ import (
 	"github.com/91dave/claude-sessions/internal/config"
 	"github.com/91dave/claude-sessions/internal/index"
 	"github.com/91dave/claude-sessions/internal/launch"
+	"github.com/91dave/claude-sessions/internal/relocate"
 	"github.com/91dave/claude-sessions/internal/transcript"
 )
 
@@ -38,6 +39,8 @@ type harness struct {
 	ended     []string
 	loads     int
 	previewed []string
+	repairs   []string
+	repairErr error
 }
 
 func newHarness(t *testing.T, entries ...index.Entry) *harness {
@@ -69,7 +72,15 @@ func newHarness(t *testing.T, entries ...index.Entry) *harness {
 		},
 		Plan: func(action string, e index.Entry) (launch.Plan, error) {
 			h.planned = append(h.planned, action+" "+e.ID)
+			if e.FolderMissing {
+				return launch.Plan{}, fmt.Errorf("%w: %s", launch.ErrFolderMissing, e.Cwd)
+			}
 			return launch.Plan{Steps: []launch.Step{{Args: []string{"claude", "--resume", e.ID}}}}, h.planErr
+		},
+		Repair: func(fix relocate.Fix, e index.Entry, target string) (index.Entry, error) {
+			h.repairs = append(h.repairs, fmt.Sprintf("%d %s %s", fix, e.ID, target))
+			e.FolderMissing = false
+			return e, h.repairErr
 		},
 	})
 	h.send(tea.WindowSizeMsg{Width: 140, Height: 30})
@@ -365,6 +376,22 @@ func TestRunningSessionsAreMarked(t *testing.T) {
 	h := newHarness(t, running)
 	if !strings.Contains(h.m.View(), "●") {
 		t.Error("a running session is not marked")
+	}
+}
+
+func TestSessionsWithAMissingFolderAreMarked(t *testing.T) {
+	gone := session("gone-session", "Old one", "hi")
+	gone.FolderMissing = true
+	row := func(e index.Entry) string { return rowText(e, 80, selectedRowStyle) }
+	if !strings.Contains(row(gone), "✗") || !strings.Contains(Summary(gone), "folder missing") {
+		t.Error("a missing folder is not marked")
+	}
+	if strings.Contains(row(masthead), "✗") || strings.Contains(Summary(masthead), "folder missing") {
+		t.Error("a folder that exists is marked missing")
+	}
+	gone.Live = true
+	if got := row(gone); !strings.Contains(got, "●") || strings.Contains(got, "✗") {
+		t.Errorf("running should win over missing: %q", got)
 	}
 }
 

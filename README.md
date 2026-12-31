@@ -48,7 +48,23 @@ Run `claude-sessions`. A short alias helps: `alias cs=claude-sessions`, or in Po
 | `shift+↑` `shift+↓` | scroll the preview |
 | `esc` | quit |
 
-A `●` marks a session that is running right now.
+A `●` marks a session that is running right now. A `✗` marks one whose folder no longer exists.
+
+### Missing folders
+
+Resuming or forking a session whose folder has gone offers three ways to carry on:
+
+1. **Create an empty folder** where the old one was.
+2. **Link it to another folder**: puts a symlink where the old folder was. On Windows this needs
+   Developer Mode or an administrator.
+3. **Move the project to another folder**: moves every session started in the old folder, with its
+   memory files, to the new folder's place under `~/.claude/projects/`, and updates the folder
+   recorded in each transcript. Use this when a repository has moved for good.
+
+A move is refused, with nothing changed, while any of the project's sessions is running. A memory file
+the new project already has is left where it was and reported. Sessions started in a subfolder of the
+old folder are a separate project, so move those separately. Claude Code's folder trust and
+per-project settings in `~/.claude.json` are not moved.
 
 ### Asking Claude
 

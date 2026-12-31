@@ -12,6 +12,7 @@ import (
 	"github.com/91dave/claude-sessions/internal/config"
 	"github.com/91dave/claude-sessions/internal/index"
 	"github.com/91dave/claude-sessions/internal/launch"
+	"github.com/91dave/claude-sessions/internal/relocate"
 )
 
 type mode int
@@ -34,6 +35,7 @@ type Deps struct {
 	Ask    func(ctx context.Context, question string, entries []index.Entry) ([]index.Entry, error)
 	Plan   func(action string, e index.Entry) (launch.Plan, error)
 	End    func(id string) error
+	Repair func(fix relocate.Fix, e index.Entry, target string) (index.Entry, error)
 
 	Preview func(e index.Entry, lines, columns int) (text string, wrap bool, ok bool)
 }
@@ -76,6 +78,7 @@ type Model struct {
 	status   string
 	plan     *launch.Plan
 	quitting bool
+	missing  *missingFolder
 
 	previews   map[string]previewResult
 	previewFor string
@@ -143,7 +146,12 @@ func (m Model) update(msg tea.Msg) (Model, tea.Cmd) {
 		m.showRanking(msg)
 	case previewMsg:
 		m.previews[msg.id] = msg.previewResult
+	case repairedMsg:
+		return m.finishRepair(msg)
 	case tea.KeyMsg:
+		if m.missing != nil {
+			return m.handleMissingKey(msg)
+		}
 		return m.handleKey(msg)
 	}
 	return m, nil
@@ -299,6 +307,10 @@ func (m Model) pick(action string) (Model, tea.Cmd) {
 		return m, nil
 	}
 	plan, err := m.deps.Plan(action, *e)
+	if errors.Is(err, launch.ErrFolderMissing) {
+		m.openMissingFolder(action, *e)
+		return m, nil
+	}
 	if err != nil {
 		m.status = err.Error()
 		if errors.Is(err, launch.ErrAlreadyRunning) {
@@ -306,6 +318,10 @@ func (m Model) pick(action string) (Model, tea.Cmd) {
 		}
 		return m, nil
 	}
+	return m.launch(plan)
+}
+
+func (m Model) launch(plan launch.Plan) (Model, tea.Cmd) {
 	m.plan = &plan
 	m.quitting = true
 	return m, tea.Quit

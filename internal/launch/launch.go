@@ -17,7 +17,10 @@ import (
 	"github.com/91dave/claude-sessions/internal/shellcmd"
 )
 
-var ErrAlreadyRunning = errors.New("already running")
+var (
+	ErrAlreadyRunning = errors.New("already running")
+	ErrFolderMissing  = errors.New("directory no longer exists")
+)
 
 type Env struct {
 	GOOS          string
@@ -66,8 +69,11 @@ func PlanLaunch(action string, e index.Entry, c config.Config, env Env) (Plan, e
 	if action == config.ActionResume && e.Live {
 		return planJumpToRunning(e, c, env)
 	}
+	if e.Cwd == "" {
+		return Plan{}, fmt.Errorf("session %s does not record its directory", e.ID)
+	}
 	if !env.DirExists(e.Cwd) {
-		return Plan{}, fmt.Errorf("directory no longer exists: %s", e.Cwd)
+		return Plan{}, fmt.Errorf("%w: %s", ErrFolderMissing, e.Cwd)
 	}
 	claude := []string{c.ClaudeCommand, "--resume", e.ID}
 	if action == config.ActionFork {

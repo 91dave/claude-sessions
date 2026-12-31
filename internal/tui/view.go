@@ -42,19 +42,26 @@ func (m Model) View() string {
 	if m.quitting || m.width == 0 {
 		return ""
 	}
+	heading := m.input.View()
+	if m.missing != nil {
+		heading = m.missing.heading()
+	}
 	lines := []string{
 		fit(dimStyle.Render(m.hints()), m.width),
-		fit(m.input.View(), m.width),
+		fit(heading, m.width),
 		fit(m.statusLine(), m.width),
 	}
 	return strings.Join(append(lines, m.body()...), "\n")
 }
 
 func (m Model) hints() string {
+	if m.missing != nil {
+		return m.missing.hints()
+	}
 	if m.mode == modeAsk {
 		return "ask: describe the session, enter to search  •  ctrl+s or ?: back to filtering  •  esc: quit"
 	}
-	return fmt.Sprintf("enter: %s  •  ctrl+o/alt+enter: %s  •  ctrl+x/alt+d: hide  •  alt+e: end  •  ctrl+s or ?: ask  •  esc: quit  •  ● running",
+	return fmt.Sprintf("enter: %s  •  ctrl+o/alt+enter: %s  •  ctrl+x/alt+d: hide  •  alt+e: end  •  ctrl+s or ?: ask  •  esc: quit  •  ● running  •  ✗ folder missing",
 		m.deps.Config.DefaultAction, m.deps.Config.OtherAction())
 }
 
@@ -65,7 +72,9 @@ func (m Model) statusLine() string {
 	case m.asking:
 		return dimStyle.Render("asking Claude…")
 	case m.status != "":
-		return errorStyle.Render(m.status)
+		return errorStyle.Render(oneLine(m.status))
+	case m.missing != nil:
+		return m.missing.statusLine()
 	case m.rankedFor != "":
 		return dimStyle.Render(fmt.Sprintf("ranked for: %s  •  ctrl+s twice: all sessions", m.rankedFor))
 	default:
@@ -121,6 +130,9 @@ func (m Model) previewSize() (lines, columns int) {
 }
 
 func (m Model) listLines(width, height int) []string {
+	if m.missing != nil {
+		return m.missing.lines(width, height)
+	}
 	lines := make([]string, height)
 	highlight := highlighter(m.query())
 	for i := range lines {
@@ -170,7 +182,7 @@ func layoutColumns(width int) columns {
 }
 
 type rowStyle struct {
-	dim, live, highlight func(string) string
+	dim, live, missing, highlight func(string) string
 }
 
 func plainText(s string) string { return s }
@@ -180,10 +192,10 @@ func render(style lipgloss.Style) func(string) string {
 }
 
 func listRowStyle(highlight func(string) string) rowStyle {
-	return rowStyle{dim: render(dimStyle), live: render(liveStyle), highlight: highlight}
+	return rowStyle{dim: render(dimStyle), live: render(liveStyle), missing: render(errorStyle), highlight: highlight}
 }
 
-var selectedRowStyle = rowStyle{dim: plainText, live: plainText, highlight: plainText}
+var selectedRowStyle = rowStyle{dim: plainText, live: plainText, missing: plainText, highlight: plainText}
 
 func renderRow(e index.Entry, width int, selected bool, highlight func(string) string) string {
 	if selected {
@@ -195,8 +207,11 @@ func renderRow(e index.Entry, width int, selected bool, highlight func(string) s
 func rowText(e index.Entry, width int, style rowStyle) string {
 	c := layoutColumns(width)
 	mark := " "
-	if e.Live {
+	switch {
+	case e.Live:
 		mark = style.live("●")
+	case e.FolderMissing:
+		mark = style.missing("✗")
 	}
 	cell := func(s string, w int) string { return pad(style.highlight(fit(oneLine(s), w)), w) }
 	gap := strings.Repeat(" ", columnGap)
@@ -242,13 +257,17 @@ func Summary(e index.Entry) string {
 	if e.Live {
 		running = "   " + liveStyle.Render("● running")
 	}
+	folder := e.Cwd
+	if e.FolderMissing {
+		folder += " " + errorStyle.Render("(folder missing)")
+	}
 	started := "?"
 	if !e.Started.IsZero() {
 		started = e.Started.Local().Format(dateFormat)
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s\n\n", titleStyle.Render(e.Title()))
-	fmt.Fprintf(&b, "%s %s\n", dimStyle.Render("Project    "), e.Cwd)
+	fmt.Fprintf(&b, "%s %s\n", dimStyle.Render("Project    "), folder)
 	fmt.Fprintf(&b, "%s %s   %s %d%s\n", dimStyle.Render("Branch     "), orNone(e.Branch), dimStyle.Render("Messages"), e.Messages, running)
 	fmt.Fprintf(&b, "%s %s   %s %s\n\n", dimStyle.Render("Started    "), started, dimStyle.Render("Last active"), e.ModTime.Format(dateFormat))
 	fmt.Fprintf(&b, "%s\n%s\n\n", headStyle.Render("Opening prompt"), orNone(e.OpeningPrompt))

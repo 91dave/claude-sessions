@@ -32,9 +32,12 @@ type Entry struct {
 	Live    bool
 	Marker  live.Marker
 	Pane    string
+
+	FolderMissing bool
 }
 
 type cacheRecord struct {
+	Path    string             `json:"path"`
 	ModTime int64              `json:"modTime"`
 	Size    int64              `json:"size"`
 	Session transcript.Session `json:"session"`
@@ -58,6 +61,7 @@ func Load(opts Options) ([]Entry, error) {
 	markers := live.Read(filepath.Join(opts.ClaudeDir, "sessions"), opts.Alive)
 	blocked := readBlocklist(opts.Blocklist)
 
+	folderMissing := folderChecker()
 	var entries []Entry
 	for _, f := range files {
 		record, ok := fresh[f.id]
@@ -80,6 +84,8 @@ func Load(opts Options) ([]Entry, error) {
 			Live:    running,
 			Marker:  marker,
 			Pane:    pane,
+
+			FolderMissing: folderMissing(record.Session.Cwd),
 		})
 	}
 	return entries, nil
@@ -98,7 +104,7 @@ func Lookup(opts Options, id string) (Entry, error) {
 	if err != nil {
 		return Entry{}, err
 	}
-	e := Entry{Session: s, ID: id, Path: paths[0], ModTime: info.ModTime()}
+	e := Entry{Session: s, ID: id, Path: paths[0], ModTime: info.ModTime(), FolderMissing: folderChecker()(s.Cwd)}
 	if marker, running := live.Read(filepath.Join(opts.ClaudeDir, "sessions"), opts.Alive)[id]; running {
 		e.Live, e.Marker = true, marker
 		if opts.PaneResolver != nil {
@@ -106,6 +112,19 @@ func Lookup(opts Options, id string) (Entry, error) {
 		}
 	}
 	return e, nil
+}
+
+func folderChecker() func(cwd string) bool {
+	checked := map[string]bool{"": false}
+	return func(cwd string) bool {
+		missing, known := checked[cwd]
+		if !known {
+			info, err := os.Stat(cwd)
+			missing = err != nil || !info.IsDir()
+			checked[cwd] = missing
+		}
+		return missing
+	}
 }
 
 func transcriptFiles(projectsDir string) ([]file, error) {
@@ -134,7 +153,7 @@ func parseChanged(files []file, cache map[string]cacheRecord) map[string]cacheRe
 	fresh := make(map[string]cacheRecord, len(files))
 	var stale []file
 	for _, f := range files {
-		if r, ok := cache[f.id]; ok && r.ModTime == f.modTime.UnixNano() && r.Size == f.size {
+		if r, ok := cache[f.id]; ok && r.Path == f.path && r.ModTime == f.modTime.UnixNano() && r.Size == f.size {
 			fresh[f.id] = r
 		} else {
 			stale = append(stale, f)
@@ -154,7 +173,7 @@ func parseChanged(files []file, cache map[string]cacheRecord) map[string]cacheRe
 					continue
 				}
 				mu.Lock()
-				fresh[f.id] = cacheRecord{ModTime: f.modTime.UnixNano(), Size: f.size, Session: s}
+				fresh[f.id] = cacheRecord{Path: f.path, ModTime: f.modTime.UnixNano(), Size: f.size, Session: s}
 				mu.Unlock()
 			}
 		}()
